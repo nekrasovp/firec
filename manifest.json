@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.nekrasovp.firec",
+  "name": "firec screensaver",
+  "version": "0.1.0-experimental",
+  "author": "Pavel Krasnov",
+  "license": "MIT",
+  "description": "Manual Omarchy preview of firec's canonical fireplace on native Wayland layer surfaces.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "contrib/omarchy/Service.qml"
+  },
+  "firec": {
+    "protocolVersion": 1,
+    "mode": "manual-preview",
+    "binary": "external-path-dependency"
+  }
+}

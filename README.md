@@ -122,6 +122,35 @@ Validate the adapter and terminal lifecycle with:
 make test-omz
 ```
 
+## Omarchy compatibility adapter
+
+An experimental manual service plugin lives in
+[`contrib/omarchy`](contrib/omarchy). It keeps the C renderer canonical: a
+bounded PTY bridge converts `fire --shellsaver` output into versioned cell
+frames for Omarchy Shell instead of reimplementing the fireplace in QML.
+
+The repository root is also the plugin root. On Omarchy 4.6+, install the
+binary into `PATH` and then add this repository directly:
+
+```sh
+make install PREFIX="$HOME/.local"
+omarchy plugin add https://github.com/nekrasovp/firec.git --enable
+```
+
+The plugin has no install hook, does not download executables and fails before
+mapping its overlay when `fire` is unavailable. The binary prerequisite can be
+packaged separately for Arch/AUR without changing the plugin contract.
+
+The required compatibility gate runs entirely in Docker on a pinned Arch Linux
+base and uses Omarchy's official plugin validator:
+
+```sh
+make test-omarchy-docker
+```
+
+This verifies the build, manifest, frame protocol and process cleanup. The
+plugin does not take over Omarchy's idle, lock or wake policy.
+
 ## Credits and licenses
 
 The source code is available under the [MIT License](LICENSE).
