@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+assets
+dist
+docs
+fire
+tests/test_temperature
+tests/test_ui
+*.mp4
+*.webm
+__pycache__
+*.py[cod]
