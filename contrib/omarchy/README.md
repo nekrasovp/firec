@@ -38,6 +38,14 @@ omarchy plugin add https://github.com/nekrasovp/firec.git --enable
 nor `fire` resolves to an executable, startup fails before mapping the overlay
 and `omarchy-shell firec status` reports the bridge error.
 
+Remove the plugin with:
+
+```sh
+omarchy plugin remove io.github.nekrasovp.firec
+```
+
+The standalone `fire` executable is intentionally left in place.
+
 Start, inspect and stop the preview through the plugin IPC target:
 
 ```sh
@@ -53,5 +61,4 @@ Any keyboard or pointer input stops the preview.
 The spike does **not** take over Omarchy's idle service and does not replace or
 terminate `/usr/lib/omarchy-screensaver/omarchy-screensaver`. Lock, wake,
 inhibitors and idle deadlines remain entirely owned by Omarchy. Idle takeover
-is outside this integration. Native multi-monitor and GPU validation may be
-performed later, but it is not required by the Docker compatibility gate.
+is outside this integration.

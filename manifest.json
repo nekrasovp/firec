@@ -5,7 +5,7 @@
   "version": "0.1.0-experimental",
   "author": "Pavel Krasnov",
   "license": "MIT",
-  "description": "Manual Omarchy preview of firec's canonical fireplace on native Wayland layer surfaces.",
+  "description": "A cozy full-screen ASCII fireplace powered by firec's canonical native renderer.",
   "kinds": [
     "service"
   ],
