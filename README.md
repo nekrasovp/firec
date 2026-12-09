@@ -129,17 +129,30 @@ An experimental manual service plugin lives in
 bounded PTY bridge converts `fire --shellsaver` output into versioned cell
 frames for Omarchy Shell instead of reimplementing the fireplace in QML.
 
-The repository root is also the plugin root. On Omarchy 4.6+, install the
-binary into `PATH` and then add this repository directly:
+The repository root is also the plugin root. Its only external runtime
+dependency is the `fire` executable from this project. On Omarchy 4.6+,
+install the binary into `PATH` and then add this repository directly:
 
 ```sh
+make
 make install PREFIX="$HOME/.local"
+command -v fire
 omarchy plugin add https://github.com/nekrasovp/firec.git --enable
 ```
 
 The plugin has no install hook, does not download executables and fails before
 mapping its overlay when `fire` is unavailable. The binary prerequisite can be
 packaged separately for Arch/AUR without changing the plugin contract.
+
+Remove the Omarchy plugin with:
+
+```sh
+omarchy plugin remove io.github.nekrasovp.firec
+```
+
+This leaves `fire` installed because it is also the standalone terminal
+application. If it was installed only for this plugin, remove
+`$HOME/.local/bin/fire` separately.
 
 The required compatibility gate runs entirely in Docker on a pinned Arch Linux
 base and uses Omarchy's official plugin validator:
