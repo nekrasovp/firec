@@ -16,6 +16,7 @@ Item {
   readonly property int columns: 96
   readonly property int rows: 28
   readonly property int frameRate: 10
+  readonly property int rendererFrameTimeout: 5
 
   property bool active: false
   property bool starting: false
@@ -129,7 +130,8 @@ Item {
       "--binary", root.fireBinary,
       "--columns", String(root.columns),
       "--rows", String(root.rows),
-      "--fps", String(root.frameRate)
+      "--fps", String(root.frameRate),
+      "--frame-timeout", String(root.rendererFrameTimeout)
     ]
     environment: ({ PYTHONDONTWRITEBYTECODE: "1" })
     stdout: SplitParser {

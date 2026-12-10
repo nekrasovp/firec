@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BRIDGE_PATH = ROOT / "contrib" / "omarchy" / "firec_bridge.py"
 PLUGIN_DIR = ROOT / "contrib" / "omarchy"
 MANIFEST_PATH = ROOT / "manifest.json"
+FAKE_RENDERER_PATH = ROOT / "tests" / "fixtures" / "fake_omarchy_renderer.py"
 PROCESS_START_TIMEOUT = 10.0
 
 
@@ -63,6 +65,17 @@ def test_parser(module) -> None:
         fail(f"complete frame snapshot is invalid: {completed_text!r}")
 
 
+def test_read_wait_timeout(module) -> None:
+    timeout = module.read_wait_timeout(
+        now=10.0,
+        next_frame=9.0,
+        frame_deadline=15.0,
+        has_pending_frame=False,
+    )
+    if not 0.0 < timeout <= module.MAX_SELECT_SECONDS:
+        fail(f"stalled renderer wait became non-blocking: {timeout}")
+
+
 def test_plugin_boundary() -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     if manifest.get("id") != "io.github.nekrasovp.firec":
@@ -95,6 +108,7 @@ def test_plugin_boundary() -> None:
         'pluginDir + "/contrib/omarchy/firec_bridge.py"',
         "property bool starting: false",
         'message.type === "ready"',
+        '"--frame-timeout", String(root.rendererFrameTimeout)',
     ):
         if required not in service:
             fail(f"plugin boundary marker is missing: {required}")
@@ -237,6 +251,105 @@ def test_signal_cleanup(executable: Path) -> None:
             process.wait(timeout=2)
 
 
+def test_stalled_renderer_timeout() -> None:
+    with tempfile.TemporaryDirectory(prefix="firec-stalled-renderer-") as directory:
+        temporary = Path(directory)
+        pid_file = temporary / "renderer.pid"
+        environment = os.environ.copy()
+        environment["FIREC_TEST_PID_FILE"] = str(pid_file)
+        environment["FIREC_TEST_RENDERER_MODE"] = "startup-stall"
+        started = time.monotonic()
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                str(BRIDGE_PATH),
+                "--binary",
+                str(FAKE_RENDERER_PATH),
+                "--columns",
+                "16",
+                "--rows",
+                "8",
+                "--fps",
+                "10",
+                "--frame-timeout",
+                "1",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environment,
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+            elapsed = time.monotonic() - started
+            if process.returncode != 2:
+                fail(
+                    f"stalled bridge returned {process.returncode}: "
+                    f"{stderr.decode('utf-8', errors='replace')}"
+                )
+            if stdout:
+                fail(f"bridge activated overlay before the first complete frame: {stdout!r}")
+            error = stderr.decode("utf-8", errors="replace")
+            if "renderer startup timeout" not in error:
+                fail(f"stalled bridge returned an unexpected error: {error!r}")
+            if not 0.75 <= elapsed <= 4.0:
+                fail(f"renderer timeout was not bounded: {elapsed:.3f}s")
+            child_pid = int(pid_file.read_text(encoding="utf-8"))
+            assert_process_gone(child_pid)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=2)
+
+
+def test_post_start_frame_stall_timeout() -> None:
+    with tempfile.TemporaryDirectory(prefix="firec-frame-stall-") as directory:
+        temporary = Path(directory)
+        pid_file = temporary / "renderer.pid"
+        environment = os.environ.copy()
+        environment["FIREC_TEST_PID_FILE"] = str(pid_file)
+        environment["FIREC_TEST_RENDERER_MODE"] = "frame-stall"
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                str(BRIDGE_PATH),
+                "--binary",
+                str(FAKE_RENDERER_PATH),
+                "--columns",
+                "16",
+                "--rows",
+                "8",
+                "--fps",
+                "10",
+                "--frame-timeout",
+                "1",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environment,
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+            messages = [json.loads(line) for line in stdout.splitlines()]
+            if [message.get("type") for message in messages] != ["ready", "frame"]:
+                fail(f"bridge did not publish exactly one complete startup frame: {messages}")
+            if process.returncode != 2:
+                fail(
+                    f"frame-stalled bridge returned {process.returncode}: "
+                    f"{stderr.decode('utf-8', errors='replace')}"
+                )
+            error = stderr.decode("utf-8", errors="replace")
+            if "renderer frame-stall timeout" not in error:
+                fail(f"frame-stalled bridge returned an unexpected error: {error!r}")
+            child_pid = int(pid_file.read_text(encoding="utf-8"))
+            assert_process_gone(child_pid)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=2)
+
+
 def test_invalid_binary() -> None:
     result = subprocess.run(
         [sys.executable, str(BRIDGE_PATH), "--binary", "/definitely/missing/fire"],
@@ -252,10 +365,13 @@ def main() -> None:
     executable = Path(sys.argv[1] if len(sys.argv) > 1 else "./fire").resolve()
     module = load_bridge()
     test_parser(module)
+    test_read_wait_timeout(module)
     test_plugin_boundary()
     test_invalid_binary()
     test_live_frames(executable)
     test_signal_cleanup(executable)
+    test_stalled_renderer_timeout()
+    test_post_start_frame_stall_timeout()
     print("omarchy bridge tests: OK")
 
 

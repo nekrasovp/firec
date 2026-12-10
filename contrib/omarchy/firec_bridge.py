@@ -24,9 +24,11 @@ from typing import Any
 DEFAULT_COLUMNS = 96
 DEFAULT_ROWS = 28
 DEFAULT_FPS = 10
+DEFAULT_FRAME_TIMEOUT_SECONDS = 5
 MAX_CELLS = 12_000
 MAX_LINE_BYTES = 512 * 1024
 READ_SIZE = 1 << 20
+MAX_SELECT_SECONDS = 0.05
 
 
 def xterm_color(index: int) -> tuple[int, int, int]:
@@ -285,6 +287,17 @@ def write_message(message: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+def read_wait_timeout(
+    now: float,
+    next_frame: float,
+    frame_deadline: float,
+    has_pending_frame: bool,
+) -> float:
+    """Return a bounded blocking wait for renderer input."""
+    deadline = next_frame if has_pending_frame else frame_deadline
+    return min(MAX_SELECT_SECONDS, max(0.0, deadline - now))
+
+
 def terminate_child(process: subprocess.Popen[bytes], grace_seconds: float = 2.0) -> None:
     if process.poll() is not None:
         return
@@ -346,22 +359,25 @@ def run(args: argparse.Namespace) -> int:
     }
     interval = 1.0 / args.fps
     next_frame = time.monotonic()
+    frame_deadline = next_frame + args.frame_timeout
     sequence = 0
     pending_frame: list[list[dict[str, str]]] | None = None
+    ready_sent = False
     try:
-        write_message(
-            {
-                "v": 1,
-                "type": "ready",
-                "pid": process.pid,
-                "cols": args.columns,
-                "rows": args.rows,
-                "fps": args.fps,
-            }
-        )
         while not stopping:
             now = time.monotonic()
-            timeout = min(0.05, max(0.0, next_frame - now))
+            if pending_frame is None and now >= frame_deadline:
+                phase = "startup" if not ready_sent else "frame-stall"
+                raise RuntimeError(
+                    f"renderer {phase} timeout: no complete frame for "
+                    f"{args.frame_timeout} seconds"
+                )
+            timeout = read_wait_timeout(
+                now,
+                next_frame,
+                frame_deadline,
+                pending_frame is not None,
+            )
             readable, _, _ = select.select([master], [], [], timeout)
             if readable:
                 try:
@@ -371,6 +387,19 @@ def run(args: argparse.Namespace) -> int:
                         completed = terminal.take_completed_data()
                         if completed is not None:
                             pending_frame = completed
+                            frame_deadline = time.monotonic() + args.frame_timeout
+                            if not ready_sent:
+                                write_message(
+                                    {
+                                        "v": 1,
+                                        "type": "ready",
+                                        "pid": process.pid,
+                                        "cols": args.columns,
+                                        "rows": args.rows,
+                                        "fps": args.fps,
+                                    }
+                                )
+                                ready_sent = True
                 except BlockingIOError:
                     pass
                 except OSError as error:
@@ -418,6 +447,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--fps",
         type=lambda value: bounded_int(value, 1, 30, "fps"),
         default=DEFAULT_FPS,
+    )
+    parser.add_argument(
+        "--frame-timeout",
+        type=lambda value: bounded_int(value, 1, 60, "frame timeout"),
+        default=DEFAULT_FRAME_TIMEOUT_SECONDS,
+        help="stop after this many seconds without a complete frame",
     )
     parser.add_argument(
         "--seconds",
